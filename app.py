@@ -1,170 +1,385 @@
+
 import streamlit as st
-from langchain_core.messages import SystemMessage
 
 from studybuddy.chat import chat, PERSONA
 from studybuddy.chains import (
     explain_chain,
     study_chain,
     make_flashcards,
-    make_quiz
+    make_quiz,
+    summarise_chain,
+    summarise_map_reduce
 )
+from studybuddy.loaders import load_all
+
+
+# ==========================================
+# PAGE CONFIGURATION
+# ==========================================
 
 st.set_page_config(
-    page_title="StudyBuddy",
-    page_icon="🎓",
+    page_title="StudyBuddy AI",
+    page_icon="📚",
     layout="wide"
 )
 
-st.title("🎓 StudyBuddy")
-st.caption("Your AI-powered study companion")
 
-# Sidebar navigation
-mode = st.sidebar.radio(
-    "Choose a mode",
-    ["Chat", "Explain", "Flashcards", "Quiz"]
+# ==========================================
+# SIDEBAR
+# ==========================================
+
+st.sidebar.title("📚 StudyBuddy AI")
+st.sidebar.write("Your personal AI study assistant.")
+
+mode = st.sidebar.selectbox(
+    "Choose a feature",
+    [
+        "Chat",
+        "Explain",
+        "Flashcards",
+        "Quiz",
+        "Summarise My Notes"
+    ]
 )
 
-# ---------------- CHAT ----------------
+
+# ==========================================
+# 1. CHAT
+# ==========================================
 
 if mode == "Chat":
-    st.header("💬 Chat with StudyBuddy")
+
+    st.title("💬 StudyBuddy Chat")
+
+    st.write("Chat with your AI study assistant.")
 
     if "history" not in st.session_state:
-        st.session_state.history = [
-            SystemMessage(content=PERSONA)
-        ]
+        st.session_state.history = []
 
     if "messages" not in st.session_state:
         st.session_state.messages = []
 
-    if st.sidebar.button("Clear chat"):
-        st.session_state.history = [
-            SystemMessage(content=PERSONA)
-        ]
-        st.session_state.messages = []
-        st.rerun()
+    st.info(f"Current persona: {PERSONA}")
 
+    # Display previous messages
     for message in st.session_state.messages:
+
         with st.chat_message(message["role"]):
             st.markdown(message["content"])
 
-    user_text = st.chat_input("Ask anything...")
+    # User input
+    user_input = st.chat_input("Ask me anything...")
 
-    if user_text:
+    if user_input:
+
         st.session_state.messages.append({
             "role": "user",
-            "content": user_text
+            "content": user_input
         })
 
         with st.chat_message("user"):
-            st.markdown(user_text)
+            st.markdown(user_input)
 
         with st.chat_message("assistant"):
-            with st.spinner("Thinking..."):
-                reply, history = chat(
-                    st.session_state.history,
-                    user_text
+
+            with st.spinner("StudyBuddy is thinking..."):
+
+                response = chat(
+                    user_input,
+                    st.session_state.history
                 )
-                st.session_state.history = history
-                st.markdown(reply)
+
+                st.markdown(response)
 
         st.session_state.messages.append({
             "role": "assistant",
-            "content": reply
+            "content": response
         })
 
-# ---------------- EXPLAIN ----------------
+
+# ==========================================
+# 2. EXPLAIN
+# ==========================================
 
 elif mode == "Explain":
-    st.header("📖 Explain a topic")
 
-    topic = st.text_input("Enter a topic")
+    st.title("📖 Learn Something New")
+
+    topic = st.text_input(
+        "Enter a topic",
+        placeholder="Example: Machine Learning"
+    )
+
     level = st.selectbox(
-        "Choose your level",
+        "Choose difficulty level",
         ["Beginner", "Intermediate", "Advanced"]
     )
 
-    if st.button("Explain") and topic.strip():
-        with st.spinner("Generating explanation..."):
-            inputs = {"topic": topic, "level": level}
+    if st.button("Explain Topic"):
 
-            explanation = explain_chain.invoke(inputs)
-            revision = study_chain.invoke(inputs)
+        if not topic.strip():
 
-        st.subheader("Explanation")
-        st.markdown(explanation)
+            st.warning("Please enter a topic.")
 
-        st.subheader("Revision points")
-        st.markdown(revision)
+        else:
 
-# ---------------- FLASHCARDS ----------------
+            with st.spinner("Preparing your explanation..."):
+
+                explanation = explain_chain.invoke({
+                    "topic": topic,
+                    "level": level
+                })
+
+            st.subheader("Your Explanation")
+            st.markdown(explanation)
+
+            with st.spinner("Preparing revision points..."):
+
+                revision = study_chain.invoke({
+                    "topic": topic,
+                    "level": level
+                })
+
+            st.subheader("📝 Quick Revision")
+            st.markdown(revision)
+
+
+# ==========================================
+# 3. FLASHCARDS
+# ==========================================
 
 elif mode == "Flashcards":
-    st.header("🗂️ Flashcards")
 
-    topic = st.text_input("Enter a topic")
+    st.title("🃏 AI Flashcards")
 
-    if st.button("Generate flashcards") and topic.strip():
-        with st.spinner("Creating flashcards..."):
-            st.session_state.cards = make_flashcards(topic)
+    topic = st.text_input(
+        "Enter a topic for flashcards",
+        placeholder="Example: Python Programming"
+    )
 
-    if "cards" in st.session_state:
-        cards = st.session_state.cards
-        st.subheader(cards.topic)
+    if st.button("Generate Flashcards"):
 
-        for i, card in enumerate(cards.cards, start=1):
-            with st.expander(f"{i}. {card.question}"):
-                st.write(card.answer)
+        if not topic.strip():
 
-# ---------------- QUIZ ----------------
+            st.warning("Please enter a topic.")
+
+        else:
+
+            with st.spinner("Creating flashcards..."):
+
+                flashcards = make_flashcards(topic)
+
+            st.subheader(f"Flashcards: {flashcards.topic}")
+
+            for i, card in enumerate(flashcards.cards, start=1):
+
+                with st.expander(f"Card {i}: {card.question}"):
+
+                    st.write("**Answer:**")
+                    st.write(card.answer)
+
+
+# ==========================================
+# 4. QUIZ
+# ==========================================
 
 elif mode == "Quiz":
-    st.header("📝 Practice quiz")
 
-    topic = st.text_input("Enter a topic")
+    st.title("📝 Test Your Knowledge")
 
-    if st.button("Generate quiz") and topic.strip():
-        with st.spinner("Creating quiz..."):
-            st.session_state.quiz = make_quiz(topic)
-            st.session_state.quiz_version = (
-                st.session_state.get("quiz_version", 0) + 1
-            )
+    topic = st.text_input(
+        "Enter a quiz topic",
+        placeholder="Example: Artificial Intelligence"
+    )
 
+    if st.button("Generate Quiz"):
+
+        if not topic.strip():
+
+            st.warning("Please enter a topic.")
+
+        else:
+
+            with st.spinner("Preparing your quiz..."):
+
+                quiz = make_quiz(topic)
+
+            st.session_state.quiz = quiz
+            st.session_state.quiz_answers = {}
+
+    # Display generated quiz
     if "quiz" in st.session_state:
+
         quiz = st.session_state.quiz
-        st.subheader(quiz.topic)
 
-        answers = []
+        st.subheader(f"Quiz: {quiz.topic}")
 
-        for i, question in enumerate(quiz.questions):
-            answer = st.radio(
-                f"{i + 1}. {question.question}",
-                question.options,
-                index=None,
-                key=f"quiz_{st.session_state.quiz_version}_{i}"
-            )
-            answers.append(answer)
+        with st.form("quiz_form"):
 
-        if st.button("Submit quiz"):
-            if any(answer is None for answer in answers):
-                st.warning("Answer all questions first.")
-            else:
-                score = 0
+            for i, question in enumerate(
+                quiz.questions
+            ):
 
-                for i, question in enumerate(quiz.questions):
-                    correct = question.options[
-                        question.correct_index
-                    ]
-
-                    if answers[i] == correct:
-                        score += 1
-                        st.success(f"Question {i + 1}: Correct!")
-                    else:
-                        st.error(
-                            f"Question {i + 1}: "
-                            f"Correct answer: {correct}"
-                        )
-
-                st.subheader(
-                    f"Score: {score}/{len(quiz.questions)}"
+                st.write(
+                    f"**Question {i + 1}: {question.question}**"
                 )
+
+                answer = st.radio(
+                    "Choose your answer:",
+                    question.options,
+                    key=f"quiz_question_{i}",
+                    index=None
+                )
+
+                st.session_state.quiz_answers[i] = answer
+
+            submitted = st.form_submit_button(
+                "Submit Quiz"
+            )
+
+        if submitted:
+
+            score = 0
+
+            for i, question in enumerate(
+                quiz.questions
+            ):
+
+                selected_answer = (
+                    st.session_state.quiz_answers.get(i)
+                )
+
+                if selected_answer is None:
+
+                    continue
+
+                correct_answer = question.options[
+                    question.correct_index
+                ]
+
+                if selected_answer == correct_answer:
+                    score += 1
+
+            total = len(quiz.questions)
+
+            st.subheader("🏆 Quiz Results")
+
+            st.write(f"Your score: {score}/{total}")
+
+            if total:
+                percentage = score / total * 100
+
+                st.progress(percentage / 100)
+
+                st.write(f"Percentage: {percentage:.2f}%")
+
+            if score == total:
+                st.success("Excellent! All answers are correct.")
+
+            else:
+                st.info("Good effort! Keep practising.")
+
+
+# ==========================================
+# 5. SUMMARISE MY NOTES - DAY 8
+# ==========================================
+
+elif mode == "Summarise My Notes":
+
+    st.title("📚 Summarise My Notes")
+
+    st.write(
+        "StudyBuddy loads PDF and text files from your data folder "
+        "and creates simple study summaries."
+    )
+
+    st.info(
+        "Place your PDF and TXT files inside the project's data folder."
+    )
+
+    method = st.selectbox(
+        "Choose summarisation method",
+        ["Stuff", "Map-Reduce"]
+    )
+
+    if st.button("Load and Summarise"):
+
+        with st.spinner("Loading your documents..."):
+
+            documents = load_all("data")
+
+        if not documents:
+
+            st.warning(
+                "No PDF or text documents found in the data folder."
+            )
+
+        else:
+
+            st.success(
+                f"Successfully loaded {len(documents)} document(s)."
+            )
+
+            with st.expander("View document information"):
+
+                for i, doc in enumerate(documents, start=1):
+
+                    st.write(f"**Document {i}**")
+
+                    st.write("Metadata:", doc.metadata)
+
+                    st.write(
+                        "Characters:",
+                        len(doc.page_content)
+                    )
+
+            text = "\n\n".join(
+                doc.page_content
+                for doc in documents
+            )
+
+            if not text.strip():
+
+                st.warning("The loaded documents contain no text.")
+
+            else:
+
+                try:
+
+                    with st.spinner(
+                        "StudyBuddy is generating your summary..."
+                    ):
+
+                        if method == "Stuff":
+
+                            summary = summarise_chain.invoke({
+                                "text": text[:8000]
+                            })
+
+                        else:
+
+                            summary = summarise_map_reduce(text)
+
+                    st.subheader("✨ Your Study Summary")
+
+                    st.markdown(summary)
+
+                except Exception as error:
+
+                    st.error(
+                        "Something went wrong while generating "
+                        "the summary."
+                    )
+
+                    st.write(str(error))
+
+
+# ==========================================
+# FOOTER
+# ==========================================
+
+st.sidebar.divider()
+
+st.sidebar.caption(
+    "StudyBuddy AI | Built with Python, LangChain, Groq and Streamlit"
+)
