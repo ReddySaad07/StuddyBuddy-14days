@@ -7,3 +7,13 @@
 # Python cache files
 __pycache__/
 *.pyc
+# Local environment
+.env
+.venv/
+
+# Python cache
+_pycache_/
+*.pyc
+
+# Chroma vector database
+chroma_db/
